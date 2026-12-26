@@ -1,0 +1,52 @@
+name: Validate update manifest
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate version.json
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check JSON and release entries
+        run: |
+          python3 -I - <<'PY'
+          import json
+          from pathlib import Path
+
+          def unique_keys(pairs):
+              result = {}
+              for key, value in pairs:
+                  if key in result:
+                      raise ValueError(f"Duplicate key: {key}")
+                  result[key] = value
+              return result
+
+          def invalid_constant(value):
+              raise ValueError(f"Invalid JSON constant: {value}")
+
+          data = json.loads(Path("version.json").read_text(encoding="utf-8"),
+                            object_pairs_hook=unique_keys, parse_constant=invalid_constant)
+          if not isinstance(data, dict) or data.get("product") != "x3solutions-anonimizzatore":
+              raise ValueError("Missing or incorrect product")
+          if type(data.get("schema")) is not int or data["schema"] < 1:
+              raise ValueError("Expected a positive integer schema")
+          releases = data.get("releases")
+          if not isinstance(releases, dict) or not releases:
+              raise ValueError("Expected a non-empty releases object")
+          for platform, release in releases.items():
+              if not platform.strip() or not isinstance(release, dict):
+                  raise ValueError("Invalid platform or release entry")
+              version = release.get("version")
+              if not isinstance(version, str) or not version.strip():
+                  raise ValueError(f"Missing version for {platform}")
+          PY
